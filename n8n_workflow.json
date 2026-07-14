@@ -1,0 +1,261 @@
+{
+  "name": "Mejora de Imagen con IA (ChatGPT y Gemini)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mejorar-imagen",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "webhook-node",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = items[0].json;\nconst base64Data = input.image.split(',')[1] || input.image;\nconst mimeType = input.image.match(/[^:]\\w+\\/\\w+(?=;)/)?.[0] || 'image/jpeg';\n\nreturn [{\n  json: {\n    fileName: input.fileName || 'imagen.jpg',\n    mimeType: mimeType,\n    base64Data: base64Data\n  }\n}];"
+      },
+      "id": "parse-node",
+      "name": "Parse Base64",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "prompt": "Analyze this image and describe it in English with extreme detail (composition, elements, colors, mood). Write a high-quality prompt for DALL-E 3 based on this description, designed to recreate the image in photorealistic ultra-high resolution.",
+        "options": {}
+      },
+      "id": "gpt-desc-node",
+      "name": "ChatGPT Prompt Gen",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "sendHeaders": true,
+        "headersUi": {
+          "parameter": [
+            {
+              "name": "x-goog-api-key",
+              "value": "YOUR_GEMINI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"parts\": [\n        { \"text\": \"Analyze this image and describe it in English with extreme detail (composition, elements, colors, mood). Write a high-quality prompt for Imagen 3 based on this description, designed to recreate the image in ultra-high resolution.\" },\n        {\n          \"inlineData\": {\n            \"mimeType\": \"{{$node[\"Parse Base64\"].json[\"mimeType\"]}}\",\n            \"data\": \"{{$node[\"Parse Base64\"].json[\"base64Data\"]}}\"\n          }\n        }\n      ]\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "gemini-desc-node",
+      "name": "Gemini Prompt Gen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        480,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "prompt": "={{$json[\"text\"]}}",
+        "size": "1024x1024"
+      },
+      "id": "dalle-node",
+      "name": "DALL-E 3 (ChatGPT)",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict",
+        "sendHeaders": true,
+        "headersUi": {
+          "parameter": [
+            {
+              "name": "x-goog-api-key",
+              "value": "YOUR_GEMINI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"instances\": [\n    {\n      \"prompt\": \"{{$json.candidates[0].content.parts[0].text}}\"\n    }\n  ],\n  \"parameters\": {\n    \"numberOfImages\": 1,\n    \"aspectRatio\": \"1:1\"\n  }\n}",
+        "options": {}
+      },
+      "id": "gemini-imagen-node",
+      "name": "Gemini Imagen 3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "merge-node",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        920,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const gptBinary = items[0].binary.data;\nconst gptBase64 = `data:image/png;base64,${gptBinary.data}`;\n\nconst geminiJson = items[1]?.json;\nconst geminiBase64 = geminiJson?.predictions?.[0]?.bytesBase64Encoded \n  ? `data:image/jpeg;base64,${geminiJson.predictions[0].bytesBase64Encoded}`\n  : gptBase64;\n\nreturn [{\n  json: {\n    chatgpt: gptBase64,\n    gemini: geminiBase64\n  }\n}];"
+      },
+      "id": "encode-node",
+      "name": "Convert to Base64",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"chatgpt\": \"{{$json.chatgpt}}\",\n  \"gemini\": \"{{$json.gemini}}\"\n}",
+        "options": {}
+      },
+      "id": "respond-node",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Base64": {
+      "main": [
+        [
+          {
+            "node": "ChatGPT Prompt Gen",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Gemini Prompt Gen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ChatGPT Prompt Gen": {
+      "main": [
+        [
+          {
+            "node": "DALL-E 3 (ChatGPT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Prompt Gen": {
+      "main": [
+        [
+          {
+            "node": "Gemini Imagen 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DALL-E 3 (ChatGPT)": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Imagen 3": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Convert to Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to Base64": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

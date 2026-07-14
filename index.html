@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Suite de Impresión: Folletos A4 y Pósters A3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --img-width-folleto: 14.16cm;
+            --img-height-folleto: 20.90cm;
+        }
+
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Estilos de miniaturas arrastrables (Folleto) */
+        .miniatura-item {
+            cursor: grab;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .miniatura-item:active {
+            cursor: grabbing;
+            transform: scale(1.05);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+        }
+        .drag-over {
+            border: 2px dashed #3b82f6 !important;
+            opacity: 0.5;
+        }
+
+        /* Scrollbar limpio */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+
+        /* ==================================================
+           ÁREA DE IMPRESIÓN (OCULTA EN PANTALLA)
+           ================================================== */
+        #print-area { display: none; }
+
+        .hoja-print {
+            background: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        /* Clases específicas para Folleto A4 */
+        .contenedor-mitad-folleto {
+            width: var(--img-width-folleto);
+            height: var(--img-height-folleto);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: white;
+            overflow: hidden;
+        }
+        .contenedor-mitad-folleto img {
+            width: 100%;
+            height: 100%;
+            object-fit: fill; /* Estirado forzado para impresión */
+        }
+
+        /* Clases específicas para Ampliación de Página Completa */
+        .contenedor-hoja-completa {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            margin: 0;
+        }
+        .contenedor-hoja-completa img {
+            width: 100%;
+            height: 100%;
+            object-fit: fill; /* Forzar estirado completo de la hoja */
+        }
+
+        /* ==================================================
+           REGLAS ESTRICTAS PARA LA IMPRESORA
+           ================================================== */
+        @media print {
+            body { background-color: white; margin: 0; padding: 0; }
+            #ui-container, .modal-overlay { display: none !important; }
+            #print-area { display: block !important; }
+            .hoja-print { page-break-after: always; box-shadow: none; margin: 0; }
+        }
+
+        /* Pestañas activas/inactivas */
+        .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: bold; }
+        .tab-inactive { color: #6b7280; font-weight: normal; }
+        .tab-inactive:hover { color: #374151; background-color: #f3f4f6; }
+    </style>
+    <!-- jsPDF para exportar Multi-Etiquetas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style id="dynamic-print-style"></style>
+</head>
+<body class="text-gray-800">
+
+<div id="ui-container" class="max-w-7xl mx-auto p-4 md:p-6">
+    
+    <!-- Navegación por Pestañas -->
+    <nav class="bg-white rounded-xl shadow-sm border border-gray-200 mb-6 flex overflow-hidden">
+        <button onclick="switchTab('folleto')" id="tab-folleto" class="tab-active flex-1 py-4 text-center transition flex items-center justify-center gap-2 text-lg">
+            <span>📖</span> Folleto A4 (Doble Faz)
+        </button>
+        <div class="w-px bg-gray-200"></div>
+        <button onclick="switchTab('a3')" id="tab-a3" class="tab-inactive flex-1 py-4 text-center transition flex items-center justify-center gap-2 text-lg">
+            <span>🖼️</span> Ampliación & Calidad (IA)
+        </button>
+        <div class="w-px bg-gray-200"></div>
+        <button onclick="switchTab('etiquetas')" id="tab-etiquetas" class="tab-inactive flex-1 py-4 text-center transition flex items-center justify-center gap-2 text-lg">
+            <span>🏷️</span> Multi-Etiquetas
+        </button>
+    </nav>
+
+    <!-- ==========================================
+         VISTA 1: FOLLETO A4 
+         ========================================== -->
+    <div id="view-folleto" class="block">
+        <header class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h2 class="text-xl font-bold text-gray-900">Configuración de Folleto</h2>
+                <p class="text-sm text-gray-500 mt-1">Ajusta las medidas base y el margen central para tu impresión.</p>
+            </div>
+            
+            <div class="flex items-center gap-3 flex-wrap">
+                <div class="flex items-center gap-2">
+                    <div class="flex flex-col">
+                        <label class="text-xs text-gray-500 font-semibold uppercase tracking-wide">Ancho (cm)</label>
+                        <input type="number" id="input-ancho-folleto" value="14.16" step="0.01" class="w-20 border border-gray-300 rounded px-2 py-1 text-sm bg-gray-50 focus:ring-blue-500 focus:border-blue-500" onchange="actualizarMedidasFolleto()" onkeyup="actualizarMedidasFolleto()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-xs text-gray-500 font-semibold uppercase tracking-wide">Alto (cm)</label>
+                        <input type="number" id="input-alto-folleto" value="20.90" step="0.01" class="w-20 border border-gray-300 rounded px-2 py-1 text-sm bg-gray-50 focus:ring-blue-500 focus:border-blue-500" onchange="actualizarMedidasFolleto()" onkeyup="actualizarMedidasFolleto()">
+                    </div>
+                    <div class="flex flex-col bg-indigo-50 px-3 pb-1 rounded border border-indigo-200 shadow-inner" title="Espacio en blanco en el medio de la hoja para poder doblar el folleto">
+                        <label class="text-xs text-indigo-700 font-bold uppercase tracking-wide mt-1">Centro (cm)</label>
+                        <input type="number" id="input-gap-folleto" value="0.2" step="0.05" class="w-16 bg-transparent border-b-2 border-indigo-300 focus:border-indigo-600 outline-none text-sm text-indigo-900 font-bold text-center mx-auto transition-colors">
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- APARTADO 1: CUBIERTA (TAPA Y CONTRATAPA) -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 border-b border-gray-100 pb-4">
+                <div>
+                    <h3 class="text-lg font-bold text-gray-900 text-blue-700">1. Cubierta (Tapa y Contratapa)</h3>
+                    <p class="text-sm text-gray-500 mt-1">Sube las portadas aquí. Esta hoja se imprime en <strong>Simple Faz</strong>.</p>
+                </div>
+                <button onclick="imprimirCubierta()" class="mt-4 md:mt-0 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-5 rounded-lg shadow-md transition flex items-center gap-2">
+                    🖨️ Imprimir Cubierta
+                </button>
+            </div>
+            
+            <div class="flex flex-col sm:flex-row gap-8 items-center justify-center">
+                <!-- Contratapa -->
+                <div class="flex flex-col items-center">
+                    <span class="text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Izquierda (Contratapa)</span>
+                    <label class="w-48 h-64 border-2 border-dashed border-gray-300 rounded-xl flex items-center justify-center bg-gray-50 cursor-pointer hover:bg-gray-100 transition overflow-hidden relative group shadow-sm">
+                        <input type="file" class="hidden" accept="image/*" onchange="handleCubierta(event, 'contra')">
+                        <div id="preview-contra" class="w-full h-full flex flex-col items-center justify-center text-gray-400 p-4 text-center">
+                            <span class="text-3xl mb-2">📄</span>
+                            <span class="text-sm font-semibold">Subir Contratapa</span>
+                        </div>
+                    </label>
+                    <div id="acciones-contra" class="hidden flex flex-col gap-2 mt-2 w-full">
+                        <button onclick="rotarCubierta('contra')" class="w-full text-xs text-blue-700 font-semibold bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded transition shadow-sm">↻ Rotar 90°</button>
+                        <button onclick="abrirModalEditar('contra')" class="w-full text-xs text-white font-semibold bg-indigo-500 hover:bg-indigo-600 px-3 py-2 rounded transition shadow-sm">🎨 Efectos Locales</button>
+                        <button onclick="limpiarCubierta('contra')" class="w-full text-xs text-red-600 font-semibold bg-red-50 hover:bg-red-100 px-3 py-2 rounded transition">✕ Quitar Imagen</button>
+                    </div>
+                </div>
+                
+                <div class="w-px h-32 bg-gray-200 hidden sm:block"></div>
+                
+                <!-- Tapa -->
+                <div class="flex flex-col items-center">
+                    <span class="text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Derecha (Tapa)</span>
+                    <label class="w-48 h-64 border-2 border-dashed border-gray-300 rounded-xl flex items-center justify-center bg-gray-50 cursor-pointer hover:bg-gray-100 transition overflow-hidden relative group shadow-sm">
+                        <input type="file" class="hidden" accept="image/*" onchange="handleCubierta(event, 'tapa')">
+                        <div id="preview-tapa" class="w-full h-full flex flex-col items-center justify-center text-gray-400 p-4 text-center">
+                            <span class="text-3xl mb-2">🖼️</span>
+                            <span class="text-sm font-semibold">Subir Tapa</span>
+                        </div>
+                    </label>
+                    <div id="acciones-tapa" class="hidden flex flex-col gap-2 mt-2 w-full">
+                        <button onclick="rotarCubierta('tapa')" class="w-full text-xs text-blue-700 font-semibold bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded transition shadow-sm">↻ Rotar 90°</button>
+                        <button onclick="abrirModalEditar('tapa')" class="w-full text-xs text-white font-semibold bg-indigo-500 hover:bg-indigo-600 px-3 py-2 rounded transition shadow-sm">🎨 Efectos Locales</button>
+                        <button onclick="limpiarCubierta('tapa')" class="w-full text-xs text-red-600 font-semibold bg-red-50 hover:bg-red-100 px-3 py-2 rounded transition">✕ Quitar Imagen</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- APARTADO 2: CONTENIDO INTERNO -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 border-b border-gray-100 pb-4 gap-4">
+                <div>
+                    <h3 class="text-lg font-bold text-gray-900 text-green-700">2. Páginas Internas</h3>
+                    <p class="text-sm text-gray-500 mt-1">Sube el contenido de adentro. Se ordenará en formato cuadernillo.</p>
+                </div>
+                
+                <div class="flex items-center gap-3 flex-wrap">
+                    <label class="cursor-pointer bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2">
+                        Subir Imágenes
+                        <input type="file" class="hidden" multiple accept="image/*" onchange="handleFileUploadFolleto(event)">
+                    </label>
+
+                    <button onclick="imprimirFolleto()" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-5 rounded-lg shadow-md transition flex items-center gap-2">
+                        🖨️ Imprimir Contenido (Doble Faz)
+                    </button>
+                </div>
+            </div>
+
+            <div id="workspace-folleto" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 min-h-[300px] bg-gray-100 rounded-xl p-4 border-2 border-dashed border-gray-300">
+                <div id="empty-state-folleto" class="col-span-full flex flex-col items-center justify-center text-gray-400 py-12">
+                    <p>Sube imágenes para crear el interior de tu folleto.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         VISTA 2: AMPLIACIÓN Y MEJORA IA (n8n)
+         ========================================== -->
+    <div id="view-a3" class="hidden">
+        <div class="flex flex-col lg:flex-row gap-6">
+            <!-- Panel de Controles -->
+            <div class="w-full lg:w-5/12 bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex flex-col gap-5">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Ampliación & Calidad (IA)</h2>
+                    <p class="text-sm text-gray-500 mt-1">Agranda tus imágenes a hoja completa o mejóralas usando inteligencia artificial a través de n8n.</p>
+                </div>
+                
+                <hr class="border-gray-100">
+
+                <!-- 1. Configuración de Página -->
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">1. Tamaño de la hoja & Orientación</label>
+                    <div class="flex gap-3">
+                        <select id="amp-paperSize" class="w-1/2 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white outline-none text-sm" onchange="actualizarPreviewAmpliacion()">
+                            <option value="a4">A4 (21.0 x 29.7 cm)</option>
+                            <option value="a3" selected>A3 (29.7 x 42.0 cm)</option>
+                            <option value="legal">Legal / Oficio (21.6 x 35.6 cm)</option>
+                        </select>
+                        <select id="amp-orientation" class="w-1/2 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white outline-none text-sm" onchange="actualizarPreviewAmpliacion()">
+                            <option value="portrait">Vertical (Retrato)</option>
+                            <option value="landscape">Horizontal (Apaisado)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 2. Método / Opción -->
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">2. Selecciona una Opción</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="setAmpMode('simple')" id="btn-mode-simple" class="py-2.5 px-3 rounded-lg border-2 font-medium text-sm transition-all flex flex-col items-center gap-1 border-indigo-600 bg-indigo-50 text-indigo-700">
+                            <span class="text-lg">⚡</span>
+                            <span>Ampliación Simple</span>
+                        </button>
+                        <button onclick="setAmpMode('ia')" id="btn-mode-ia" class="py-2.5 px-3 rounded-lg border-2 border-gray-200 hover:border-gray-300 font-medium text-sm transition-all flex flex-col items-center gap-1 text-gray-600">
+                            <span class="text-lg">🤖</span>
+                            <span>Mejora con IA (n8n)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Configuración de Webhook n8n (Solo visible en modo IA) -->
+                <div id="amp-webhook-config" class="hidden flex-col gap-2 bg-gray-50 p-3.5 rounded-lg border border-gray-200">
+                    <div class="flex justify-between items-center">
+                        <label class="text-xs font-bold text-gray-600 uppercase tracking-wider">Webhook de n8n</label>
+                        <span class="text-[10px] text-gray-400 bg-white px-1.5 py-0.5 rounded border border-gray-200 font-mono">POST</span>
+                    </div>
+                    <input type="text" id="amp-webhookUrl" placeholder="https://tu-instancia.n8n.design/webhook/mejorar-imagen" class="w-full px-3 py-1.5 border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 outline-none text-xs" onchange="saveWebhookUrl()">
+                    <p class="text-[10px] text-gray-400">Pega la URL de producción de tu webhook de n8n.</p>
+                </div>
+
+                <!-- 3. Subir Imagen -->
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">3. Sube tu imagen</label>
+                    <label for="amp-imageInput" class="border-2 border-dashed border-gray-300 rounded-xl p-5 text-center cursor-pointer hover:bg-gray-50 transition-colors flex flex-col items-center justify-center gap-1.5 group">
+                        <span class="text-2xl">📥</span>
+                        <span id="amp-fileName" class="text-xs text-gray-600 font-medium">Haz clic para seleccionar</span>
+                    </label>
+                    <input type="file" id="amp-imageInput" accept="image/*" class="hidden" onchange="handleAmpImageUpload(event)">
+                </div>
+
+                <!-- Mensaje de error -->
+                <div id="amp-errorMessage" class="hidden bg-red-50 text-red-600 text-sm p-3 rounded-lg flex items-center gap-2">
+                    <span>⚠️</span> <span id="amp-errorText"></span>
+                </div>
+
+                <!-- Botón de Acción Principal -->
+                <button id="amp-printBtn" onclick="ejecutarImpresionAmpliacion()" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-lg shadow-md transition flex items-center justify-center gap-2">
+                    🖨️ Imprimir Ampliación
+                </button>
+            </div>
+
+            <!-- Panel de Vista Previa / Comparación -->
+            <div class="w-full lg:w-7/12 bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex flex-col min-h-[450px]">
+                
+                <!-- Cabecera de la preview -->
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-sm font-semibold text-gray-700 flex items-center gap-2 uppercase tracking-wide">
+                        <span>👁️</span> Vista Previa de la Hoja
+                    </h2>
+                    <span id="amp-paperLabel" class="text-xs font-semibold bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full uppercase tracking-wider">A3 portrait</span>
+                </div>
+
+                <!-- Contenedor principal de la preview / resultados -->
+                <div id="amp-previewContainer" class="flex-1 bg-gray-200 rounded-xl border border-gray-300 flex items-center justify-center p-4 overflow-hidden relative min-h-[350px]">
+                    
+                    <!-- Estado vacío -->
+                    <span id="amp-placeholderText" class="text-gray-400 text-sm font-medium">Sube una imagen para ver la vista previa</span>
+
+                    <!-- Loader para n8n -->
+                    <div id="amp-loader" class="hidden absolute inset-0 bg-white/95 z-20 flex flex-col items-center justify-center gap-4 text-center p-6">
+                        <div class="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                        <div>
+                            <p class="font-bold text-gray-900">Procesando con Inteligencia Artificial...</p>
+                            <p class="text-xs text-gray-500 mt-1">Estamos enviando la imagen a n8n para que ChatGPT y Gemini la mejoren.</p>
+                        </div>
+                    </div>
+
+                    <!-- Lienzo de Vista Previa (Modo Ampliación Simple / Imagen seleccionada) -->
+                    <div id="amp-sheetFrame" class="hidden bg-white shadow-xl relative transition-all duration-300 select-none overflow-hidden" style="width: 297px; height: 420px;">
+                        <img id="amp-previewImage" src="" class="w-full h-full object-fill" />
+                    </div>
+
+                    <!-- Panel de Comparación IA (Solo visible cuando n8n responde exitosamente) -->
+                    <div id="amp-comparisonPanel" class="hidden w-full h-full flex flex-col gap-4">
+                        <p class="text-xs text-center text-gray-500 font-semibold mb-2">Compara las mejoras realizadas y elige la que prefieras para imprimir:</p>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
+                            <!-- Opción ChatGPT -->
+                            <div id="card-gpt" onclick="selectIaVersion('chatgpt')" class="border-2 border-gray-200 hover:border-indigo-300 bg-gray-50 hover:bg-indigo-50/20 p-3 rounded-xl cursor-pointer transition flex flex-col justify-between">
+                                <div class="text-center font-bold text-gray-800 text-sm mb-2 flex items-center justify-center gap-1.5">
+                                    <span class="text-emerald-600 text-base">🟢</span> Versión ChatGPT
+                                </div>
+                                <div class="flex-1 bg-white rounded-lg border border-gray-200 overflow-hidden min-h-[160px] flex items-center justify-center relative p-1">
+                                    <img id="img-gpt-preview" src="" class="max-h-full max-w-full object-contain" />
+                                </div>
+                                <button class="w-full mt-3 bg-white text-indigo-600 border border-indigo-200 font-semibold py-2 px-4 rounded-lg text-xs hover:bg-indigo-50 transition shadow-sm pointer-events-none select-btn">
+                                    Seleccionar esta versión
+                                </button>
+                            </div>
+
+                            <!-- Opción Gemini -->
+                            <div id="card-gemini" onclick="selectIaVersion('gemini')" class="border-2 border-gray-200 hover:border-indigo-300 bg-gray-50 hover:bg-indigo-50/20 p-3 rounded-xl cursor-pointer transition flex flex-col justify-between">
+                                <div class="text-center font-bold text-gray-800 text-sm mb-2 flex items-center justify-center gap-1.5">
+                                    <span class="text-blue-600 text-base">🔵</span> Versión Gemini
+                                </div>
+                                <div class="flex-1 bg-white rounded-lg border border-gray-200 overflow-hidden min-h-[160px] flex items-center justify-center relative p-1">
+                                    <img id="img-gemini-preview" src="" class="max-h-full max-w-full object-contain" />
+                                </div>
+                                <button class="w-full mt-3 bg-white text-indigo-600 border border-indigo-200 font-semibold py-2 px-4 rounded-lg text-xs hover:bg-indigo-50 transition shadow-sm pointer-events-none select-btn">
+                                    Seleccionar esta versión
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Estado del archivo y dimensiones reales en la preview -->
+                <div id="amp-statsText" class="text-center text-xs text-indigo-600 font-semibold mt-4 hidden bg-indigo-50 py-2.5 rounded-lg border border-indigo-100">
+                    Imagen lista para imprimir. Tamaño físico: <span id="amp-realDim">29.7 x 42.0 cm</span>.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         VISTA 3: MULTI-ETIQUETAS
+         ========================================== -->
+    <div id="view-etiquetas" class="hidden">
+        <header class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+            <h2 class="text-xl font-bold text-gray-900">Multi-Etiquetas</h2>
+            <p class="text-sm text-gray-500 mt-1">Multiplica una imagen en la hoja completa para armar plantillas de recorte.</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-6">
+            <!-- Panel de Controles -->
+            <div class="w-full lg:w-5/12 bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex flex-col gap-5">
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">1. Sube tu diseño</label>
+                    <label for="eti-imageInput" class="border-2 border-dashed border-indigo-300 rounded-xl p-6 text-center cursor-pointer hover:bg-indigo-50 transition-colors flex flex-col items-center justify-center gap-2 group">
+                        <span class="text-3xl">📥</span>
+                        <span id="eti-fileName" class="text-sm text-gray-600 font-medium">Haz clic para seleccionar</span>
+                    </label>
+                    <input type="file" id="eti-imageInput" accept="image/png, image/jpeg" class="hidden">
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">2. Tamaño de la hoja</label>
+                    <select id="eti-paperSize" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white outline-none">
+                        <option value="a4">A4 (21.0 x 29.7 cm)</option>
+                        <option value="a3">A3 (29.7 x 42.0 cm)</option>
+                        <option value="legal">Legal / Oficio (21.6 x 35.6 cm)</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">3. Medidas de cada etiqueta</label>
+                    <div class="flex gap-4">
+                        <div class="relative w-1/2">
+                            <input type="number" id="eti-widthCm" step="0.1" placeholder="Ancho" class="w-full pl-3 pr-8 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <span class="absolute right-3 top-2 text-sm text-gray-400">cm</span>
+                        </div>
+                        <div class="relative w-1/2">
+                            <input type="number" id="eti-heightCm" step="0.1" placeholder="Alto" class="w-full pl-3 pr-8 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <span class="absolute right-3 top-2 text-sm text-gray-400">cm</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <label class="text-sm font-semibold text-gray-700">4. Espaciado (Opcional)</label>
+                    <div class="relative w-1/2">
+                        <input type="number" id="eti-spacingCm" step="0.1" value="0" placeholder="0" class="w-full pl-3 pr-8 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <span class="absolute right-3 top-2 text-sm text-gray-400">cm</span>
+                    </div>
+                </div>
+
+                <div id="eti-errorMessage" class="hidden bg-red-50 text-red-600 text-sm p-3 rounded-lg flex items-center gap-2">
+                    <span>⚠️</span> <span id="eti-errorText"></span>
+                </div>
+
+                <button id="eti-generateBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg shadow-md transition flex items-center justify-center gap-2">
+                    <span>✨</span> Generar Cuadrícula
+                </button>
+            </div>
+
+            <!-- Panel de Vista Previa -->
+            <div class="w-full lg:w-7/12 bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex flex-col">
+                <h2 class="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2 uppercase tracking-wide">
+                    <span>👁️</span> Vista Previa
+                </h2>
+                
+                <div id="eti-previewContainer" class="flex-1 bg-gray-200 rounded-xl border border-gray-300 flex items-center justify-center overflow-hidden relative min-h-[400px]">
+                    <span id="eti-placeholderText" class="text-gray-400 text-sm font-medium">Sube una imagen y genera la vista previa</span>
+                    <canvas id="eti-resultCanvas" class="hidden shadow-lg max-h-full max-w-full object-contain" style="background-color: white;"></canvas>
+                </div>
+                
+                <div id="eti-statsText" class="text-center text-sm text-indigo-600 font-medium mt-4 hidden bg-indigo-50 py-2 rounded-lg border border-indigo-100"></div>
+
+                <div id="eti-downloadOptions" class="hidden mt-4 flex gap-3">
+                    <button id="eti-downloadPdfBtn" class="flex-1 bg-gray-800 hover:bg-gray-900 text-white font-medium py-3 rounded-lg shadow flex items-center justify-center gap-2">
+                        <span>📄</span> Exportar PDF
+                    </button>
+                    <button id="eti-downloadJpgBtn" class="flex-1 bg-white hover:bg-gray-50 border border-gray-300 text-gray-800 font-medium py-3 rounded-lg shadow-sm flex items-center justify-center gap-2">
+                        <span>🖼️</span> Exportar JPG
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ==========================================
+     NUEVO MODAL: LABORATORIO DE EFECTOS LOCAL (SIN INTERNET)
+     ========================================== -->
+<div id="modal-editar" class="modal-overlay fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-gray-200">
+        <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-indigo-50">
+            <h3 class="text-lg font-bold text-indigo-900 flex items-center gap-2">🎨 Laboratorio de Efectos</h3>
+            <button onclick="cerrarModal('modal-editar')" class="text-gray-500 hover:text-red-500 text-xl font-bold">✕</button>
+        </div>
+        <div class="p-6">
+            <p class="text-sm text-gray-600 mb-6">Aplica filtros profesionales a tu imagen directamente desde tu computadora, de forma rápida y sin consumir datos.</p>
+            
+            <div class="grid grid-cols-2 gap-3 mb-4">
+                <button onclick="aplicarFiltroLocal('mejorar')" class="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-4 rounded-xl text-sm font-bold transition shadow-sm flex flex-col items-center justify-center gap-2">
+                    <span class="text-2xl">✨</span> Auto-Mejorar Color
+                </button>
+                <button onclick="aplicarFiltroLocal('bn')" class="bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 px-3 py-4 rounded-xl text-sm font-bold transition shadow-sm flex flex-col items-center justify-center gap-2">
+                    <span class="text-2xl">⚫</span> Blanco y Negro
+                </button>
+                <button onclick="aplicarFiltroLocal('sepia')" class="bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 px-3 py-4 rounded-xl text-sm font-bold transition shadow-sm flex flex-col items-center justify-center gap-2">
+                    <span class="text-2xl">📜</span> Sepia Vintage
+                </button>
+                <button onclick="aplicarFiltroLocal('saturar')" class="bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200 px-3 py-4 rounded-xl text-sm font-bold transition shadow-sm flex flex-col items-center justify-center gap-2">
+                    <span class="text-2xl">🌈</span> Súper Saturación
+                </button>
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-gray-100 flex justify-end">
+                <button onclick="cerrarModal('modal-editar')" class="px-6 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold rounded-lg">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Contenedor Real de Impresión -->
+<div id="print-area"></div>
+
+<script>
+    // --- ESTADO GLOBAL ---
+    let currentTab = 'folleto';
+    let folletoState = []; 
+    let a3State = [];
+    let draggedItemIndex = null;
+    let tapaState = null;
+    let contratapaState = null;
+    let objetivoEdicion = null; // Guardará 'tapa' o 'contra'
+
+    // --- NAVEGACIÓN ---
+    function switchTab(tab) {
+        currentTab = tab;
+        const tabs = ['folleto', 'a3', 'etiquetas'];
+        tabs.forEach(t => {
+            const btn = document.getElementById('tab-' + t);
+            const view = document.getElementById('view-' + t);
+            if (t === tab) {
+                btn.className = 'tab-active flex-1 py-4 text-center transition flex items-center justify-center gap-2 text-lg';
+                view.style.display = 'block';
+            } else {
+                btn.className = 'tab-inactive flex-1 py-4 text-center transition flex items-center justify-center gap-2 text-lg';
+                view.style.display = 'none';
+            }
+        });
+    }
+
+    // --- FUNCIONALIDAD: CUBIERTA (TAPA Y CONTRATAPA) ---
+    function handleCubierta(event, tipo) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = e => {
+            if(tipo === 'tapa') {
+                tapaState = e.target.result;
+                document.getElementById('preview-tapa').innerHTML = `<img src="${tapaState}" class="w-full h-full object-fill absolute top-0 left-0" />`;
+                document.getElementById('acciones-tapa').classList.remove('hidden');
+            } else {
+                contratapaState = e.target.result;
+                document.getElementById('preview-contra').innerHTML = `<img src="${contratapaState}" class="w-full h-full object-fill absolute top-0 left-0" />`;
+                document.getElementById('acciones-contra').classList.remove('hidden');
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function limpiarCubierta(tipo) {
+        if(tipo === 'tapa') {
+            tapaState = null;
+            document.getElementById('preview-tapa').innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center text-gray-400 p-4 text-center"><span class="text-3xl mb-2">🖼️</span><span class="text-sm font-semibold">Subir Tapa</span></div>`;
+            document.getElementById('acciones-tapa').classList.add('hidden');
+        } else {
+            contratapaState = null;
+            document.getElementById('preview-contra').innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center text-gray-400 p-4 text-center"><span class="text-3xl mb-2">📄</span><span class="text-sm font-semibold">Subir Contratapa</span></div>`;
+            document.getElementById('acciones-contra').classList.add('hidden');
+        }
+    }
+
+    function rotarCubierta(tipo) {
+        const base64Data = (tipo === 'tapa') ? tapaState : contratapaState;
+        if (!base64Data) return;
+
+        const img = new Image();
+        img.onload = function() {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.height; 
+            canvas.height = img.width;
+            const ctx = canvas.getContext('2d');
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate(90 * Math.PI / 180);
+            ctx.drawImage(img, -img.width / 2, -img.height / 2);
+            
+            const rotatedSrc = canvas.toDataURL('image/jpeg', 0.95);
+            
+            if (tipo === 'tapa') {
+                tapaState = rotatedSrc;
+                document.getElementById('preview-tapa').innerHTML = `<img src="${tapaState}" class="w-full h-full object-fill absolute top-0 left-0" />`;
+            } else {
+                contratapaState = rotatedSrc;
+                document.getElementById('preview-contra').innerHTML = `<img src="${contratapaState}" class="w-full h-full object-fill absolute top-0 left-0" />`;
+            }
+        };
+        img.src = base64Data;
+    }
+
+    function imprimirCubierta() {
+        if (!tapaState && !contratapaState) {
+            alert("Sube al menos la tapa o la contratapa para imprimir.");
+            return;
+        }
+        document.getElementById('dynamic-print-style').innerHTML = '@page { size: A4 landscape; margin: 0; }';
+        const printArea = document.getElementById('print-area');
+        printArea.innerHTML = ''; 
+        crearHojaFolleto(contratapaState, tapaState, printArea);
+        setTimeout(() => { window.print(); }, 500); 
+    }
+
+    // --- MODAL DE EFECTOS LOCALES ---
+    function abrirModalEditar(tipo) {
+        objetivoEdicion = tipo;
+        document.getElementById('modal-editar').classList.remove('hidden');
+        document.getElementById('modal-editar').classList.add('flex');
+    }
+
+    function cerrarModal(id) {
+        document.getElementById(id).classList.add('hidden');
+        document.getElementById(id).classList.remove('flex');
+    }
+
+    function aplicarFiltroLocal(tipoFiltro) {
+        const base64DataFull = objetivoEdicion === 'tapa' ? tapaState : contratapaState;
+        if(!base64DataFull) return;
+
+        const img = new Image();
+        img.onload = function() {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            
+            // Aplicar filtros visuales matemáticos
+            if (tipoFiltro === 'mejorar') {
+                ctx.filter = 'contrast(1.25) saturate(1.3) brightness(1.05)';
+            } else if (tipoFiltro === 'bn') {
+                ctx.filter = 'grayscale(100%) contrast(1.2)';
+            } else if (tipoFiltro === 'sepia') {
+                ctx.filter = 'sepia(100%) saturate(1.5) contrast(1.1)';
+            } else if (tipoFiltro === 'saturar') {
+                ctx.filter = 'saturate(200%) contrast(1.1)';
+            }
+            
+            ctx.drawImage(img, 0, 0);
+            const nuevaImg = canvas.toDataURL('image/jpeg', 0.95);
+            
+            if(objetivoEdicion === 'tapa') {
+                tapaState = nuevaImg;
+                document.getElementById('preview-tapa').innerHTML = `<img src="${tapaState}" class="w-full h-full object-fill absolute top-0 left-0" />`;
+            } else {
+                contratapaState = nuevaImg;
+                document.getElementById('preview-contra').innerHTML = `<img src="${contratapaState}" class="w-full h-full object-fill absolute top-0 left-0" />`;
+            }
+            
+            alert("¡Efecto aplicado correctamente!");
+            cerrarModal('modal-editar');
+        };
+        img.src = base64DataFull;
+    }
+
+
+    // --- FUNCIONALIDAD: FOLLETO A4 ---
+    function actualizarMedidasFolleto() {
+        const ancho = document.getElementById('input-ancho-folleto').value;
+        const alto = document.getElementById('input-alto-folleto').value;
+        if (ancho > 0 && alto > 0) {
+            document.documentElement.style.setProperty('--img-width-folleto', ancho + 'cm');
+            document.documentElement.style.setProperty('--img-height-folleto', alto + 'cm');
+        }
+    }
+    actualizarMedidasFolleto();
+
+    function handleFileUploadFolleto(event) {
+        const files = Array.from(event.target.files);
+        if (files.length === 0) return;
+        files.forEach(file => {
+            const reader = new FileReader();
+            reader.onload = e => { folletoState.push({ src: e.target.result }); renderWorkspaceFolleto(); };
+            reader.readAsDataURL(file);
+        });
+        event.target.value = ''; 
+    }
+
+    function renderWorkspaceFolleto() {
+        const workspace = document.getElementById('workspace-folleto');
+        const emptyState = document.getElementById('empty-state-folleto');
+        
+        Array.from(workspace.children).forEach(child => { if (child.id !== 'empty-state-folleto') workspace.removeChild(child); });
+
+        if (folletoState.length === 0) { emptyState.style.display = 'flex'; return; } 
+        else { emptyState.style.display = 'none'; }
+
+        folletoState.forEach((imgObj, index) => {
+            const item = document.createElement('div');
+            item.className = 'miniatura-item bg-white p-2 rounded-xl shadow-sm border border-gray-200 relative group flex flex-col justify-between';
+            item.draggable = true;
+            item.dataset.index = index;
+
+            item.innerHTML = `
+                <div class="absolute top-2 left-2 right-2 flex justify-between opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                    <button onclick="rotarImagenFolleto(${index})" class="bg-white text-blue-600 w-8 h-8 rounded-full shadow font-bold text-lg">↻</button>
+                    <button onclick="eliminarImagenFolleto(${index})" class="bg-white text-red-500 w-8 h-8 rounded-full shadow font-bold">✕</button>
+                </div>
+                <div class="h-40 w-full flex items-center justify-center bg-gray-50 rounded-lg overflow-hidden mb-2">
+                    <img src="${imgObj.src}" class="max-h-full max-w-full object-contain pointer-events-none" />
+                </div>
+                <div class="text-center font-bold text-gray-500 text-sm">Pág. ${index + 1}</div>
+            `;
+
+            item.addEventListener('dragstart', function(e) { draggedItemIndex = parseInt(this.dataset.index); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => this.style.opacity = '0.4', 0); });
+            item.addEventListener('dragover', function(e) { e.preventDefault(); return false; });
+            item.addEventListener('dragenter', function() { this.classList.add('drag-over'); });
+            item.addEventListener('dragleave', function() { this.classList.remove('drag-over'); });
+            item.addEventListener('drop', function(e) {
+                e.stopPropagation();
+                const dropIndex = parseInt(this.dataset.index);
+                if (draggedItemIndex !== dropIndex) {
+                    const itemToMove = folletoState.splice(draggedItemIndex, 1)[0];
+                    folletoState.splice(dropIndex, 0, itemToMove);
+                    renderWorkspaceFolleto();
+                }
+                return false;
+            });
+            item.addEventListener('dragend', function() { this.style.opacity = '1'; document.querySelectorAll('.miniatura-item').forEach(i => i.classList.remove('drag-over')); });
+
+            workspace.appendChild(item);
+        });
+    }
+
+    function rotarImagenFolleto(index) {
+        const img = new Image();
+        img.onload = function() {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.height; canvas.height = img.width;
+            const ctx = canvas.getContext('2d');
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate(90 * Math.PI / 180);
+            ctx.drawImage(img, -img.width / 2, -img.height / 2);
+            folletoState[index].src = canvas.toDataURL(); 
+            renderWorkspaceFolleto();
+        };
+        img.src = folletoState[index].src;
+    }
+
+    function eliminarImagenFolleto(index) { folletoState.splice(index, 1); renderWorkspaceFolleto(); }
+
+    function imprimirFolleto() {
+        if (folletoState.length === 0) { alert("Sube imágenes para imprimir."); return; }
+        
+        document.getElementById('dynamic-print-style').innerHTML = '@page { size: A4 landscape; margin: 0; }';
+        const printArea = document.getElementById('print-area');
+        printArea.innerHTML = ''; 
+
+        let imagesArray = folletoState.map(obj => obj.src);
+        const totalPages = Math.ceil(imagesArray.length / 4) * 4;
+        let paginas = [...imagesArray];
+        while (paginas.length < totalPages) { paginas.push(null); }
+
+        const numHojas = totalPages / 4;
+        for (let s = 1; s <= numHojas; s++) {
+            let fIzq = (totalPages - 2 * s + 2) - 1, fDer = (2 * s - 1) - 1;
+            crearHojaFolleto(paginas[fIzq], paginas[fDer], printArea);
+            let dIzq = (2 * s) - 1, dDer = (totalPages - 2 * s + 1) - 1;
+            crearHojaFolleto(paginas[dIzq], paginas[dDer], printArea);
+        }
+        setTimeout(() => { window.print(); }, 500); 
+    }
+
+    function crearHojaFolleto(imgIzq, imgDer, container) {
+        const gap = document.getElementById('input-gap-folleto').value || 0.2;
+        const hoja = document.createElement('div');
+        hoja.className = 'hoja-print flex w-[29.7cm] h-[21cm]'; 
+        hoja.style.gap = gap + 'cm'; 
+        
+        const divIzq = document.createElement('div');
+        divIzq.className = 'contenedor-mitad-folleto'; 
+        if (imgIzq) divIzq.innerHTML = `<img src="${imgIzq}" />`;
+        
+        const divDer = document.createElement('div');
+        divDer.className = 'contenedor-mitad-folleto';
+        if (imgDer) divDer.innerHTML = `<img src="${imgDer}" />`;
+        
+        hoja.appendChild(divIzq); hoja.appendChild(divDer); container.appendChild(hoja);
+    }
+
+
+    // --- ESTADO AMPLIACIÓN & IA ---
+    let amp_activeMode = 'simple'; // 'simple' o 'ia'
+    let amp_originalImageSrc = null;
+    let amp_gptImageSrc = null;
+    let amp_geminiImageSrc = null;
+    let amp_selectedImageSrc = null;
+    let amp_selectedIaVersion = null; // 'chatgpt' o 'gemini'
+
+    const amp_PAPER_SPECS = {
+        'a4': { width: 21.0, height: 29.7, name: 'A4' },
+        'a3': { width: 29.7, height: 42.0, name: 'A3' },
+        'legal': { width: 21.59, height: 35.56, name: 'Oficio (Legal)' }
+    };
+
+    function setAmpMode(mode) {
+        amp_activeMode = mode;
+        const btnSimple = document.getElementById('btn-mode-simple');
+        const btnIa = document.getElementById('btn-mode-ia');
+        const webhookConfig = document.getElementById('amp-webhook-config');
+
+        if (mode === 'simple') {
+            btnSimple.className = 'py-2.5 px-3 rounded-lg border-2 font-medium text-sm transition-all flex flex-col items-center gap-1 border-indigo-600 bg-indigo-50 text-indigo-700';
+            btnIa.className = 'py-2.5 px-3 rounded-lg border-2 border-gray-200 hover:border-gray-300 font-medium text-sm transition-all flex flex-col items-center gap-1 text-gray-600';
+            webhookConfig.classList.add('hidden');
+            
+            if (amp_originalImageSrc) {
+                amp_selectedImageSrc = amp_originalImageSrc;
+                actualizarPreviewAmpliacion();
+            } else {
+                resetAmpPreview();
+            }
+        } else {
+            btnSimple.className = 'py-2.5 px-3 rounded-lg border-2 border-gray-200 hover:border-gray-300 font-medium text-sm transition-all flex flex-col items-center gap-1 text-gray-600';
+            btnIa.className = 'py-2.5 px-3 rounded-lg border-2 font-medium text-sm transition-all flex flex-col items-center gap-1 border-indigo-600 bg-indigo-50 text-indigo-700';
+            webhookConfig.classList.remove('hidden');
+            
+            if (amp_gptImageSrc && amp_geminiImageSrc) {
+                mostrarComparacionIa();
+            } else if (amp_originalImageSrc) {
+                triggerN8nWorkflow();
+            } else {
+                resetAmpPreview();
+            }
+        }
+    }
+
+    function handleAmpImageUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        document.getElementById('amp-fileName').textContent = file.name;
+        document.getElementById('amp-fileName').classList.add('text-indigo-600');
+        document.getElementById('amp-errorMessage').classList.add('hidden');
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            amp_originalImageSrc = e.target.result;
+            amp_gptImageSrc = null;
+            amp_geminiImageSrc = null;
+            amp_selectedIaVersion = null;
+
+            if (amp_activeMode === 'simple') {
+                amp_selectedImageSrc = amp_originalImageSrc;
+                actualizarPreviewAmpliacion();
+            } else {
+                triggerN8nWorkflow();
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    async function triggerN8nWorkflow() {
+        const webhookUrl = document.getElementById('amp-webhookUrl').value.trim();
+        const errorDiv = document.getElementById('amp-errorMessage');
+        const errorText = document.getElementById('amp-errorText');
+
+        if (!webhookUrl) {
+            errorText.textContent = "Por favor, ingresa la URL del Webhook de n8n.";
+            errorDiv.classList.remove('hidden');
+            return;
+        }
+
+        if (!amp_originalImageSrc) {
+            errorText.textContent = "Sube una imagen primero.";
+            errorDiv.classList.remove('hidden');
+            return;
+        }
+
+        // Mostrar cargando
+        document.getElementById('amp-loader').classList.remove('hidden');
+        document.getElementById('amp-placeholderText').classList.add('hidden');
+        document.getElementById('amp-sheetFrame').classList.add('hidden');
+        document.getElementById('amp-comparisonPanel').classList.add('hidden');
+        document.getElementById('amp-statsText').classList.add('hidden');
+        errorDiv.classList.add('hidden');
+
+        const fileName = document.getElementById('amp-imageInput').files[0]?.name || 'imagen.jpg';
+        const payload = JSON.stringify({ image: amp_originalImageSrc, fileName: fileName });
+
+        // Usar XMLHttpRequest que tiene mejor compatibilidad con CORS desde file://
+        await new Promise((resolve) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', webhookUrl, true);
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.timeout = 120000; // 2 minutos
+
+            xhr.onload = function() {
+                document.getElementById('amp-loader').classList.add('hidden');
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    try {
+                        const data = JSON.parse(xhr.responseText);
+                        if (!data.chatgpt || !data.gemini) {
+                            errorText.innerHTML = `n8n respondió pero sin imágenes. Asegúrate de que el flujo esté activo y tenga el nodo "Respond to Webhook" configurado correctamente.<br><small style="color:#888">Respuesta: ${xhr.responseText.substring(0,200)}</small>`;
+                            errorDiv.classList.remove('hidden');
+                        } else {
+                            amp_gptImageSrc = data.chatgpt;
+                            amp_geminiImageSrc = data.gemini;
+                            document.getElementById('img-gpt-preview').src = amp_gptImageSrc;
+                            document.getElementById('img-gemini-preview').src = amp_geminiImageSrc;
+                            mostrarComparacionIa();
+                        }
+                    } catch(e) {
+                        errorText.innerHTML = `n8n respondió con un formato no esperado (no es JSON válido).<br><small style="color:#888">Respuesta: ${xhr.responseText.substring(0,300)}</small>`;
+                        errorDiv.classList.remove('hidden');
+                    }
+                } else if (xhr.status === 0) {
+                    errorText.innerHTML = `<b>Error CORS o de red:</b> El navegador bloqueó la conexión.<br>
+                    <b>Solución:</b> Abre la app desde <b>http://localhost:8787</b> en vez de <b>file://</b>.<br>
+                    <small>Ejecuta en consola: <code>node server.js</code> en la carpeta de la app.</small>`;
+                    errorDiv.classList.remove('hidden');
+                    resetAmpPreview();
+                } else {
+                    errorText.innerHTML = `Error del servidor n8n: <b>HTTP ${xhr.status}</b>.<br>
+                    Verifica que el flujo esté <b>Activo</b> (botón verde en n8n).<br>
+                    <small>URL: ${webhookUrl}</small>`;
+                    errorDiv.classList.remove('hidden');
+                    resetAmpPreview();
+                }
+                resolve();
+            };
+
+            xhr.onerror = function() {
+                document.getElementById('amp-loader').classList.add('hidden');
+                errorText.innerHTML = `<b>No se puede conectar con n8n.</b><br>
+                Causas posibles:<br>
+                1️⃣ El flujo de n8n <b>no está Activo</b> (activalo con el interruptor arriba a la derecha).<br>
+                2️⃣ La URL del webhook no es correcta — debe ser la URL del nodo <b>Webhook</b> (no la URL del editor).<br>
+                3️⃣ Si abrís la app como <b>file://</b>, el navegador bloquea las peticiones por seguridad (CORS).<br>
+                👉 <b>Solución: doble clic en INICIAR_SERVIDOR.bat</b> y abre <b>http://localhost:8787</b>`;
+                errorDiv.classList.remove('hidden');
+                resetAmpPreview();
+                resolve();
+            };
+
+            xhr.ontimeout = function() {
+                document.getElementById('amp-loader').classList.add('hidden');
+                errorText.textContent = "Tiempo de espera agotado (2 min). n8n tardó demasiado en responder. Verifica que el flujo de trabajo esté procesando correctamente.";
+                errorDiv.classList.remove('hidden');
+                resetAmpPreview();
+                resolve();
+            };
+
+            xhr.send(payload);
+        });
+    }
+
+
+    function mostrarComparacionIa() {
+        document.getElementById('amp-placeholderText').classList.add('hidden');
+        document.getElementById('amp-sheetFrame').classList.add('hidden');
+        document.getElementById('amp-comparisonPanel').classList.remove('hidden');
+        document.getElementById('amp-statsText').classList.add('hidden');
+
+        // Resetear clases de tarjetas
+        document.getElementById('card-gpt').className = "border-2 border-gray-200 hover:border-indigo-300 bg-gray-50 hover:bg-indigo-50/20 p-3 rounded-xl cursor-pointer transition flex flex-col justify-between";
+        document.getElementById('card-gemini').className = "border-2 border-gray-200 hover:border-indigo-300 bg-gray-50 hover:bg-indigo-50/20 p-3 rounded-xl cursor-pointer transition flex flex-col justify-between";
+        
+        // Resetear botones
+        document.querySelectorAll('#amp-comparisonPanel .select-btn').forEach(btn => {
+            btn.textContent = "Seleccionar esta versión";
+            btn.className = "w-full mt-3 bg-white text-indigo-600 border border-indigo-200 font-semibold py-2 px-4 rounded-lg text-xs hover:bg-indigo-50 transition shadow-sm pointer-events-none select-btn";
+        });
+
+        if (amp_selectedIaVersion) {
+            const cardId = amp_selectedIaVersion === 'chatgpt' ? 'card-gpt' : 'card-gemini';
+            const card = document.getElementById(cardId);
+            card.className = "border-2 border-indigo-600 bg-indigo-50/30 p-3 rounded-xl cursor-pointer transition flex flex-col justify-between shadow-inner";
+            
+            const btn = card.querySelector('.select-btn');
+            btn.textContent = "✓ Seleccionado";
+            btn.className = "w-full mt-3 bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg text-xs transition shadow-sm pointer-events-none select-btn";
+            
+            actualizarStatsText();
+        }
+    }
+
+    function selectIaVersion(version) {
+        amp_selectedIaVersion = version;
+        amp_selectedImageSrc = version === 'chatgpt' ? amp_gptImageSrc : amp_geminiImageSrc;
+        mostrarComparacionIa();
+    }
+
+    function actualizarPreviewAmpliacion() {
+        const sizeId = document.getElementById('amp-paperSize').value;
+        const orientacion = document.getElementById('amp-orientation').value;
+        const config = amp_PAPER_SPECS[sizeId];
+        if (!config) return;
+
+        document.getElementById('amp-paperLabel').textContent = `${config.name} - ${orientacion === 'portrait' ? 'Vertical' : 'Horizontal'}`;
+
+        if (amp_activeMode === 'simple' && amp_originalImageSrc) {
+            document.getElementById('amp-placeholderText').classList.add('hidden');
+            document.getElementById('amp-comparisonPanel').classList.add('hidden');
+            document.getElementById('amp-sheetFrame').classList.remove('hidden');
+            
+            const imgEl = document.getElementById('amp-previewImage');
+            imgEl.src = amp_selectedImageSrc;
+
+            const maxW = 340;
+            const maxH = 340;
+            const wCm = orientacion === 'portrait' ? config.width : config.height;
+            const hCm = orientacion === 'portrait' ? config.height : config.width;
+            const aspectRatio = wCm / hCm;
+
+            let frameW, frameH;
+            if (aspectRatio > 1) {
+                frameW = maxW;
+                frameH = maxW / aspectRatio;
+            } else {
+                frameH = maxH;
+                frameW = maxH * aspectRatio;
+            }
+
+            const frame = document.getElementById('amp-sheetFrame');
+            frame.style.width = Math.round(frameW) + 'px';
+            frame.style.height = Math.round(frameH) + 'px';
+
+            actualizarStatsText();
+        } else if (amp_activeMode === 'ia' && amp_gptImageSrc && amp_geminiImageSrc) {
+            mostrarComparacionIa();
+        } else {
+            resetAmpPreview();
+        }
+    }
+
+    function actualizarStatsText() {
+        const sizeId = document.getElementById('amp-paperSize').value;
+        const orientacion = document.getElementById('amp-orientation').value;
+        const config = amp_PAPER_SPECS[sizeId];
+        
+        const wCm = orientacion === 'portrait' ? config.width : config.height;
+        const hCm = orientacion === 'portrait' ? config.height : config.width;
+
+        const statsText = document.getElementById('amp-statsText');
+        document.getElementById('amp-realDim').textContent = `${wCm} x ${hCm} cm`;
+        statsText.classList.remove('hidden');
+    }
+
+    function resetAmpPreview() {
+        document.getElementById('amp-placeholderText').classList.remove('hidden');
+        document.getElementById('amp-sheetFrame').classList.add('hidden');
+        document.getElementById('amp-comparisonPanel').classList.add('hidden');
+        document.getElementById('amp-statsText').classList.add('hidden');
+        document.getElementById('amp-loader').classList.add('hidden');
+    }
+
+    function ejecutarImpresionAmpliacion() {
+        const imageSrc = amp_selectedImageSrc;
+        if (!imageSrc) {
+            alert("Sube una imagen o selecciona una versión de IA para imprimir.");
+            return;
+        }
+
+        const sizeId = document.getElementById('amp-paperSize').value;
+        const orientacion = document.getElementById('amp-orientation').value;
+        const config = amp_PAPER_SPECS[sizeId];
+
+        const widthCm = orientacion === 'portrait' ? config.width : config.height;
+        const heightCm = orientacion === 'portrait' ? config.height : config.width;
+        
+        const sizeCss = orientacion === 'portrait' 
+            ? `${config.width}cm ${config.height}cm` 
+            : `${config.height}cm ${config.width}cm`;
+
+        document.getElementById('dynamic-print-style').innerHTML = `@page { size: ${sizeCss}; margin: 0; }`;
+
+        const printArea = document.getElementById('print-area');
+        printArea.innerHTML = ''; 
+
+        const hoja = document.createElement('div');
+        hoja.className = 'hoja-print';
+        hoja.style.width = widthCm + 'cm';
+        hoja.style.height = heightCm + 'cm';
+
+        const divImg = document.createElement('div');
+        divImg.className = 'contenedor-hoja-completa';
+        divImg.innerHTML = `<img src="${imageSrc}" />`;
+
+        hoja.appendChild(divImg);
+        printArea.appendChild(hoja);
+
+        setTimeout(() => { window.print(); }, 500); 
+    }
+
+    function saveWebhookUrl() {
+        const url = document.getElementById('amp-webhookUrl').value.trim();
+        localStorage.setItem('n8n_amp_webhook_url', url);
+    }
+
+    function loadWebhookUrl() {
+        const savedUrl = localStorage.getItem('n8n_amp_webhook_url');
+        if (savedUrl) {
+            document.getElementById('amp-webhookUrl').value = savedUrl;
+        }
+    }
+
+
+    // --- FUNCIONALIDAD: MULTI-ETIQUETAS ---
+    let eti_uploadedImage = null;
+    let eti_activePaperConfig = null;
+    const eti_DPI = 300;
+    const eti_CM_TO_INCH = 1 / 2.54;
+    
+    const eti_PAPER_SIZES = {
+        'a4': { width: 21.0, height: 29.7, name: 'A4' },
+        'a3': { width: 29.7, height: 42.0, name: 'A3' },
+        'legal': { width: 21.59, height: 35.56, name: 'Legal' }
+    };
+
+    function eti_cmToPx(cm) { return Math.round((cm * eti_CM_TO_INCH) * eti_DPI); }
+
+    const eti_imageInput = document.getElementById('eti-imageInput');
+    const eti_fileNameDisplay = document.getElementById('eti-fileName');
+    const eti_resultCanvas = document.getElementById('eti-resultCanvas');
+    const eti_ctx = eti_resultCanvas.getContext('2d');
+    const eti_errorDiv = document.getElementById('eti-errorMessage');
+    const eti_errorText = document.getElementById('eti-errorText');
+
+    eti_imageInput.addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (file) {
+            eti_fileNameDisplay.textContent = file.name;
+            eti_fileNameDisplay.classList.add('text-indigo-600');
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const img = new Image();
+                img.onload = () => { eti_uploadedImage = img; }
+                img.src = event.target.result;
+            }
+            reader.readAsDataURL(file);
+            eti_errorDiv.classList.add('hidden');
+        }
+    });
+
+    document.getElementById('eti-generateBtn').addEventListener('click', () => {
+        eti_errorDiv.classList.add('hidden');
+
+        if (!eti_uploadedImage) {
+            eti_errorText.textContent = "Sube una imagen primero.";
+            return eti_errorDiv.classList.remove('hidden');
+        }
+        
+        const sizeId = document.getElementById('eti-paperSize').value;
+        const pConfig = eti_PAPER_SIZES[sizeId];
+        eti_activePaperConfig = { ...pConfig, id: sizeId };
+
+        const wCm = parseFloat(document.getElementById('eti-widthCm').value);
+        const hCm = parseFloat(document.getElementById('eti-heightCm').value);
+        const sCm = parseFloat(document.getElementById('eti-spacingCm').value) || 0;
+
+        if (isNaN(wCm) || wCm <= 0 || isNaN(hCm) || hCm <= 0) {
+            eti_errorText.textContent = "Ingresa medidas válidas mayores a 0.";
+            return eti_errorDiv.classList.remove('hidden');
+        }
+
+        if (wCm > pConfig.width || hCm > pConfig.height) {
+            eti_errorText.textContent = `Las medidas superan el tamaño de hoja.`;
+            return eti_errorDiv.classList.remove('hidden');
+        }
+
+        const pWidthPx = eti_cmToPx(pConfig.width);
+        const pHeightPx = eti_cmToPx(pConfig.height);
+        eti_resultCanvas.width = pWidthPx;
+        eti_resultCanvas.height = pHeightPx;
+
+        eti_ctx.fillStyle = "#ffffff";
+        eti_ctx.fillRect(0, 0, pWidthPx, pHeightPx);
+
+        const twPx = eti_cmToPx(wCm);
+        const thPx = eti_cmToPx(hCm);
+        const spPx = eti_cmToPx(sCm);
+
+        let cols = 1; while ((cols + 1) * twPx + cols * spPx <= pWidthPx) cols++;
+        let rows = 1; while ((rows + 1) * thPx + rows * spPx <= pHeightPx) rows++;
+
+        const totalWidth = (cols * twPx) + ((cols - 1) * spPx);
+        const totalHeight = (rows * thPx) + ((rows - 1) * spPx);
+        const marginX = (pWidthPx - totalWidth) / 2;
+        const marginY = (pHeightPx - totalHeight) / 2;
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const x = marginX + c * (twPx + spPx);
+                const y = marginY + r * (thPx + spPx);
+                eti_ctx.drawImage(eti_uploadedImage, x, y, twPx, thPx);
+            }
+        }
+
+        document.getElementById('eti-placeholderText').classList.add('hidden');
+        eti_resultCanvas.classList.remove('hidden');
+        document.getElementById('eti-downloadOptions').classList.remove('hidden');
+        
+        const stats = document.getElementById('eti-statsText');
+        stats.innerHTML = `Entran <strong>${cols * rows}</strong> unidades (${cols} columnas x ${rows} filas).`;
+        stats.classList.remove('hidden');
+    });
+
+    document.getElementById('eti-downloadJpgBtn').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.href = eti_resultCanvas.toDataURL("image/jpeg", 1.0);
+        link.download = `Etiquetas_${eti_activePaperConfig.name}.jpg`;
+        link.click();
+    });
+
+    document.getElementById('eti-downloadPdfBtn').addEventListener('click', () => {
+        if (!window.jspdf) {
+            alert("La librería PDF aún está cargando. Intenta de nuevo.");
+            return;
+        }
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: "portrait", unit: "cm", format: eti_activePaperConfig.id });
+        pdf.addImage(eti_resultCanvas.toDataURL("image/jpeg", 1.0), 'JPEG', 0, 0, eti_activePaperConfig.width, eti_activePaperConfig.height);
+        pdf.save(`Etiquetas_${eti_activePaperConfig.name}.pdf`);
+    });
+
+    // Cargar configuraciones guardadas
+    loadWebhookUrl();
+</script>
+</body>
+</html>
